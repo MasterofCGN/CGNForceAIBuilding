@@ -217,17 +217,23 @@ export function createApp(options: AppOptions): FastifyInstance {
         payload: input.payload,
         callback_url: input.callback_url
       });
-      const response = await fetch(options.n8nWebhookUrl, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-cgn-signature": signPayload(webhookPayload, options.n8nWebhookSecret)
-        },
-        body: webhookPayload
-      });
-      if (!response.ok) {
-        request.log.error({ statusCode: response.status, jobId: job.id }, "n8n dispatch failed");
-        return reply.code(502).send({ error: "Job was queued but n8n dispatch failed; retry with the same idempotency_key" });
+      try {
+        const response = await fetch(options.n8nWebhookUrl, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-cgn-signature": signPayload(webhookPayload, options.n8nWebhookSecret)
+          },
+          body: webhookPayload,
+          signal: AbortSignal.timeout(15000)
+        });
+        if (!response.ok) {
+          request.log.error({ statusCode: response.status, jobId: job.id }, "n8n dispatch failed");
+          return reply.code(502).send({ error: "Job was queued but n8n dispatch failed; retry with the same idempotency_key" });
+        }
+      } catch (error) {
+        request.log.error({ err: error, jobId: job.id }, "n8n dispatch request failed or timed out");
+        return reply.code(502).send({ error: "Job was queued but n8n could not be reached; retry with the same idempotency_key" });
       }
     }
 
@@ -293,13 +299,34 @@ export function createApp(options: AppOptions): FastifyInstance {
         error_message: callback.status === "failed" ? callback.error_message : null
       })
       .eq("id", callback.job_id)
+      .in("status", ["queued", "running"])
       .select("id,project_id")
       .maybeSingle();
     if (jobError) {
       request.log.error({ err: jobError, jobId: callback.job_id }, "Could not update job from callback");
       return reply.code(500).send({ error: "Could not update job" });
     }
-    if (!job) return reply.code(404).send({ error: "Job not found" });
+
+    if (!job) {
+      const { data: existing, error: lookupError } = await options.supabase
+        .from("jobs")
+        .select("id,status")
+        .eq("id", callback.job_id)
+        .maybeSingle();
+      if (lookupError) {
+        request.log.error({ err: lookupError, jobId: callback.job_id }, "Could not verify callback state");
+        return reply.code(500).send({ error: "Could not verify job callback state" });
+      }
+      if (!existing) return reply.code(404).send({ error: "Job not found" });
+      if (existing.status === callback.status) {
+        return { job_id: existing.id, status: existing.status, duplicate: true };
+      }
+      return reply.code(409).send({
+        error: "Job is already terminal with a different status",
+        job_id: existing.id,
+        status: existing.status
+      });
+    }
 
     const { error: auditError } = await options.supabase.from("audit_logs").insert({
       project_id: job.project_id,

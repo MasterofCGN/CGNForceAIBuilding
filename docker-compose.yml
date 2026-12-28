@@ -52,8 +52,15 @@ services:
       N8N_WEBHOOK_URL: http://n8n:5678/webhook/cgn-job
     ports:
       - "${CGN_AI_CENTER_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 20s
+      timeout: 8s
+      retries: 5
+      start_period: 30s
     depends_on:
-      - n8n
+      n8n:
+        condition: service_healthy
     restart: unless-stopped
 
   n8n:
@@ -71,6 +78,12 @@ services:
       N8N_RUNNERS_ENABLED: "true"
     volumes:
       - n8n_data:/home/node/.n8n
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5678/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
     restart: unless-stopped
 
 volumes:

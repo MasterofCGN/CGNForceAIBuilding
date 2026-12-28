@@ -1,4 +1,4 @@
-# CGN Ecosystem Windows installer (PowerShell 5.1+)
+# CGNForce AI FinallyCore Windows installer (PowerShell 5.1+)
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
@@ -37,26 +37,26 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
 }
 docker info *> $null
 if ($LASTEXITCODE -ne 0) {
-  throw "Docker Desktop is installed but its engine is not running. Start Docker Desktop and run this script again."
+  throw "Docker Desktop engine is not running. Start Docker Desktop and confirm 'docker version' shows Client and Server."
 }
 
 $EnvPath = Join-Path $Root ".env"
 $ExamplePath = Join-Path $Root ".env.example"
 if (-not (Test-Path $EnvPath)) {
   Copy-Item $ExamplePath $EnvPath
-  Write-Host "Created .env from .env.example"
+  Write-Host "Created local .env from .env.example"
 }
 $Text = Get-Content $EnvPath -Raw
 
-$Generated = @{}
-$Generated["ARTIFACT_DB_PASSWORD"] = New-Secret 24
-$Generated["ARTIFACT_JWT_SECRET"] = New-Secret 48
-$Generated["ARTIFACT_ADMIN_PASSWORD"] = New-Secret 18
-$Generated["N8N_WEBHOOK_SECRET"] = New-Secret 48
-$Generated["N8N_ENCRYPTION_KEY"] = New-Secret 48
-$Generated["N8N_BASIC_AUTH_PASSWORD"] = New-Secret 24
-$Generated["CGN_WEBHOOK_SECRET"] = New-Secret 48
-
+$Generated = @{
+  ARTIFACT_DB_PASSWORD = New-Secret 24
+  ARTIFACT_JWT_SECRET = New-Secret 48
+  ARTIFACT_ADMIN_PASSWORD = New-Secret 18
+  N8N_WEBHOOK_SECRET = New-Secret 48
+  N8N_ENCRYPTION_KEY = New-Secret 48
+  N8N_BASIC_AUTH_PASSWORD = New-Secret 24
+  CGN_WEBHOOK_SECRET = New-Secret 48
+}
 foreach ($key in $Generated.Keys) {
   $current = [regex]::Match($Text, "(?m)^" + [regex]::Escape($key) + "=(.*)$")
   if (-not $current.Success -or $current.Groups[1].Value -match "^CHANGE_ME") {
@@ -66,37 +66,41 @@ foreach ($key in $Generated.Keys) {
 
 $portMatch = [regex]::Match($Text, "(?m)^CGN_AI_CENTER_PORT=([0-9]+)$")
 $aiPort = if ($portMatch.Success) { [int]$portMatch.Groups[1].Value } else { 3000 }
+if ($aiPort -lt 1 -or $aiPort -gt 65535) {
+  throw "CGN_AI_CENTER_PORT must be between 1 and 65535."
+}
 if ($aiPort -eq 3001 -or $aiPort -eq 5678 -or -not (Test-LocalPortAvailable $aiPort)) {
   $requestedPort = $aiPort
   $aiPort = 0
   for ($candidate = 3000; $candidate -le 3099; $candidate++) {
-    if ($candidate -eq 3001 -or -not (Test-LocalPortAvailable $candidate)) { continue }
-    $aiPort = $candidate
-    break
+    if ($candidate -eq 3001 -or $candidate -eq 5678) { continue }
+    if (Test-LocalPortAvailable $candidate) { $aiPort = $candidate; break }
   }
-  if ($aiPort -eq 0) { throw "No available host port found for CGN AI Center (3000-3099, excluding reserved ports)." }
+  if ($aiPort -eq 0) { throw "No available host port found for CGN AI Center in range 3000-3099." }
   Write-Warning "Port $requestedPort is unavailable. CGN AI Center will use port $aiPort."
 }
 $Text = Set-EnvValue $Text "CGN_AI_CENTER_PORT" ([string]$aiPort)
-
 [System.IO.File]::WriteAllText($EnvPath, $Text, ([System.Text.UTF8Encoding]::new($false)))
 
 Write-Host ""
-Write-Host "Starting CGN Ecosystem services. First build may take several minutes..."
+Write-Host "Starting CGNForce AI FinallyCore services. The first build may take several minutes."
 docker compose up -d --build
-if ($LASTEXITCODE -ne 0) { throw "Docker Compose failed. Check: docker compose logs" }
+if ($LASTEXITCODE -ne 0) {
+  docker compose ps
+  throw "Docker Compose failed. Inspect details with: docker compose logs --tail=150"
+}
 
 $FinalEnv = Get-Content $EnvPath
 $AdminEmail = (($FinalEnv | Where-Object { $_ -match '^ARTIFACT_ADMIN_EMAIL=' }) -replace '^ARTIFACT_ADMIN_EMAIL=', '')
 $AdminPassword = (($FinalEnv | Where-Object { $_ -match '^ARTIFACT_ADMIN_PASSWORD=' }) -replace '^ARTIFACT_ADMIN_PASSWORD=', '')
 
 Write-Host ""
-Write-Host "CGN Ecosystem containers have been started."
+Write-Host "CGNForce AI FinallyCore containers have been started."
 Write-Host "Artifact Hub:  http://localhost:3001"
 Write-Host "AI Center:     http://localhost:$aiPort"
 Write-Host "n8n:           http://localhost:5678"
-Write-Host "Artifact Hub owner email: $AdminEmail"
-Write-Host "Artifact Hub initial password: $AdminPassword"
+Write-Host "Artifact Hub initial owner email: $AdminEmail"
+Write-Host "Artifact Hub initial owner password: $AdminPassword"
 Write-Host ""
-Write-Host "IMPORTANT: Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env, then run: docker compose up -d --force-recreate cgn-ai-center"
-Write-Host "Keep .env private. Store the generated owner password securely."
+Write-Host "Configure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env before database-backed AI Center operations."
+Write-Host "Keep .env private and store the initial owner password securely."

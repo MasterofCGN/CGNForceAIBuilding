@@ -2,7 +2,7 @@
   "name": "cgnforce-ai-finallycore",
   "version": "0.2.0",
   "private": true,
-  "description": "CGN Ecosystem modular AI orchestration and automation platform",
+  "description": "CGNForce AI FinallyCore modular AI orchestration and automation platform",
   "workspaces": [
     "packages/*",
     "apps/*",

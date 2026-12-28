@@ -1,76 +1,92 @@
-# คู่มือติดตั้ง CGN Ecosystem (Local / Docker)
+# คู่มือติดตั้ง CGNForce AI FinallyCore (Windows / Docker)
 
-> สถานะ: deployment foundation บน branch `cgn/fullsystem-hardening`. ต้องตั้งค่า Supabase และ secrets ก่อนใช้งาน API จริง ส่วน AI providers, Shopee Affiliate และ social publishing ต้องใส่ credentials/สิทธิ์จากเจ้าของบัญชีเอง
+สถานะเอกสาร: อัปเดต 28 ธันวาคม 2026 (Asia/Bangkok)
 
-## 1. สิ่งที่ต้องมี
+คู่มือนี้ครอบคลุมการติดตั้ง Local Docker เท่านั้น การติดตั้งสำเร็จไม่ได้ยืนยันว่า Provider หรือ Workflow ภายนอกเชื่อมต่อครบแล้ว
 
-- Windows 10/11 64-bit พร้อม Docker Desktop + WSL2 (หรือ Linux/macOS)
+## 1. ข้อกำหนด
+
+- Windows 10/11 x64
 - Git
+- Docker Desktop ใช้ Linux containers และเปิด WSL2 backend
 - Docker Compose v2
-- อินเทอร์เน็ตสำหรับดาวน์โหลด images และ npm packages
+- อินเทอร์เน็ตสำหรับดาวน์โหลด Container Images และ npm packages
 
-เครื่อง RAM 8 GB ควรเริ่มจาก API + Artifact Hub + PostgreSQL + n8n เท่านั้น ไม่เปิด Android emulator หรือ video rendering workers พร้อมกันหลายตัว
+เครื่อง RAM 8 GB ให้เริ่มจาก API, Artifact Hub, PostgreSQL และ n8n เท่านั้น อย่าเปิด Android Emulator หรือ Video Rendering Worker พร้อมกันหลายตัว
 
-## 2. ดาวน์โหลดและตั้งค่า
+## 2. ติดตั้งใหม่
 
-```bash
-git clone https://github.com/MasterofCGN/cgn-ecosystem.git
-cd cgn-ecosystem
-git checkout cgn/fullsystem-hardening
-cp .env.example .env
+เปิด PowerShell:
+
+```powershell
+git clone https://github.com/MasterofCGN/CGNForce-AI-FinallyCore.git
+Set-Location CGNForce-AI-FinallyCore
+git switch cgn/identity-install-hardening-20261228
+docker version
+docker compose version
+Set-ExecutionPolicy -Scope Process Bypass
+.\scripts\install-windows.ps1
 ```
 
-บน PowerShell ใช้ `Copy-Item .env.example .env` แทน `cp` ได้
+ก่อนรัน Installer ต้องเห็นทั้ง Docker Client และ Server จาก `docker version`
 
-แก้ค่าใน `.env` ทุกช่อง `CHANGE_ME` ให้เป็นค่าจริง:
-- `ARTIFACT_DB_PASSWORD`: รหัส PostgreSQL สำหรับ Artifact Hub
-- `ARTIFACT_JWT_SECRET`: secret สุ่มยาวอย่างน้อย 32 ตัวอักษร
-- `ARTIFACT_ADMIN_EMAIL` และ `ARTIFACT_ADMIN_PASSWORD`: บัญชี Owner เริ่มต้น (รหัสผ่านอย่างน้อย 12 ตัวอักษร)
-- `N8N_WEBHOOK_SECRET` และ `N8N_ENCRYPTION_KEY`: สุ่มแยกกัน ยาวอย่างน้อย 32 ตัวอักษร
-- `N8N_BASIC_AUTH_USER/PASSWORD`: บัญชี n8n
-- `SUPABASE_URL` และ `SUPABASE_SERVICE_ROLE_KEY`: Supabase project ของคุณ; ห้ามนำ service-role key ไปไว้ใน frontend
+## 3. กรณีมีโฟลเดอร์ติดตั้งเดิม
 
-อย่าใช้ secrets ตัวอย่างใน production และอย่า commit ไฟล์ `.env`
+อย่าลบโฟลเดอร์เดิม, `.env` หรือ Docker Volumes และอย่าเปลี่ยน remote ใน working tree ที่มีการแก้ไขค้างอยู่โดยไม่สำรองก่อน
 
-## 3. เริ่มระบบ
+สำรองไฟล์ตั้งค่าอย่างปลอดภัย:
 
-```bash
-docker compose up -d --build
-docker compose ps
-docker compose logs -f artifact-hub cgn-ai-center
+```powershell
+Copy-Item .env .env.backup -ErrorAction SilentlyContinue
+git status --short
+git remote -v
 ```
 
-Endpoints:
+แนะนำให้ Clone Repository ใหม่นี้ลงโฟลเดอร์ใหม่เพื่อแยกข้อมูลจากระบบเดิม จากนั้นค่อยย้ายเฉพาะค่าตั้งค่าที่จำเป็นด้วยตนเอง ห้ามคัดลอก secret ลง Git
+
+## 4. บริการและ Port
+
 - Artifact Hub UI: http://localhost:3001
 - Artifact Hub health: http://localhost:3001/api/health
-- CGN AI Center: http://localhost:3000
-- CGN AI Center health: http://localhost:3000/health
+- CGN AI Center health: http://localhost:<CGN_AI_CENTER_PORT>/health
 - n8n: http://localhost:5678
 
-Artifact Hub Owner ใช้อีเมล/รหัสผ่านจาก `.env` เข้าระบบผ่าน `POST /api/auth/login`. บัญชี Owner จะถูกสร้างตอนเริ่มระบบครั้งแรกเมื่อฐานข้อมูลยังไม่มีอีเมลนั้น
+ค่าเริ่มต้น AI Center คือ Port 3000; Windows Installer ตรวจสอบ Port และเลือก Port ว่างในช่วง 3000–3099 โดยหลีกเลี่ยง Port 3001 และ 5678 จากนั้นบันทึกค่าใน `.env`
 
-## 4. ตรวจสอบและหยุดระบบ
+ตรวจสอบ:
 
-```bash
+```powershell
 docker compose ps
-docker compose logs --tail=200
+docker compose logs --tail=100 artifact-hub cgn-ai-center n8n
+```
+
+## 5. Credentials และการเชื่อมต่อภายนอก
+
+Installer สร้าง secret ภายในเครื่องและแสดงบัญชี Owner เริ่มต้นของ Artifact Hub เมื่อเริ่มระบบครั้งแรก เก็บรหัสผ่านใน Password Manager และเปลี่ยนหลัง Login ครั้งแรก
+
+ก่อนใช้งาน AI Center ที่ต้องอ่าน/เขียน Supabase ให้กำหนด `SUPABASE_URL` และ `SUPABASE_SERVICE_ROLE_KEY` ใน `.env` ด้วยค่าจริง จากนั้นใช้:
+
+```powershell
+docker compose up -d --force-recreate cgn-ai-center
+```
+
+ห้ามส่ง Service Role Key ให้ Frontend หรือ Commit ลง Git
+
+n8n ต้อง Import Workflow จาก `workflows/n8n`, ตั้งค่า Credentials/Secrets และ Publish เฉพาะ Workflow ที่ตรวจสอบแล้ว การมี URL ภายใน Docker Network ไม่ได้ยืนยันว่า Workflow ถูก Activate
+
+## 6. ขอบเขตความสามารถที่ต้องทดสอบเพิ่ม
+
+- Worker packages เป็น adapters ไม่ใช่ AI/video engines ที่สมบูรณ์
+- LLM, Shopee Affiliate, Social Publishing และ Cloud Storage ต้องใช้ Credentials และสิทธิ์จริง
+- Android/Multi-device orchestration ต้องทดสอบบนอุปกรณ์จริง
+- ต้องมี Integration/E2E test ก่อนประกาศว่าโมดูลเชื่อมต่อครบ
+
+## 7. ข้อมูลและความปลอดภัย
+
+ข้อมูล PostgreSQL และ n8n อยู่ใน Docker Volumes การใช้ `docker compose down -v` จะลบข้อมูลถาวร ห้ามใช้หากยังไม่ได้ Backup
+
+```powershell
 docker compose down
 ```
 
-ข้อมูล PostgreSQL และ n8n เก็บใน Docker volumes; `docker compose down -v` จะลบข้อมูลถาวร ห้ามใช้หากยังไม่ได้ backup
-
-## 5. ข้อจำกัดที่ต้องทราบ
-
-- CGN AI Center ต้องใช้ Supabase URL และ service-role key ที่ถูกต้อง รวมถึง migration `db/supabase/migrations/0001_init_cgn_core.sql` และ seed ตามต้องการ
-- n8n workflow ต้อง import/activate และกำหนด webhook credentials ก่อนรับงานจริง
-- Worker packages ใน repository ยังเป็น execution adapters; ไม่ได้รวม model inference, video generation, affiliate API approval หรือการ publish จริง
-- Shopee Affiliate API, TikTok/Meta/YouTube publishing และ LLM providers ต้องมีบัญชี, API keys และ permissions ของผู้ใช้เอง
-- GitHub Actions CI เป็นตัวตรวจ build/typecheck/test; ต้องดูผล run ล่าสุดก่อนถือว่า release ผ่าน
-- Docker Compose นี้เป็น local/self-host deployment; ไม่ได้ให้บริการ cloud 24/7 ฟรีโดยอัตโนมัติ
-
-## 6. ความปลอดภัย
-
-- เก็บ secrets ใน `.env` หรือ secret manager เท่านั้น
-- เปลี่ยนรหัส Owner หลัง login ครั้งแรก และจำกัดการเข้าถึงพอร์ตฐานข้อมูล
-- ใช้ HTTPS/reverse proxy และจำกัด CORS origins ก่อนเปิดให้เข้าจากอินเทอร์เน็ต
-- สำรอง Docker volumes และ Supabase ก่อน migration/upgrade
+คำสั่งนี้หยุด Container แต่เก็บ Volumes ไว้ ห้ามเปิดพอร์ตหรือ Dashboard สู่อินเทอร์เน็ตโดยไม่มี HTTPS, Authentication, Firewall และ CORS ที่เหมาะสม
